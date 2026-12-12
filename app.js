@@ -14,7 +14,7 @@ const NS = 'avalon' + (params.get('as') || '') + '.'; // storage namespace (for 
 const I18N = {
   zh: {
     title:'阿瓦隆', subtitle:'在线身份推理 · 5–10 人', yourName:'你的名字', namePh:'比如 Steven',
-    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字',
+    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字', badName:'这个名字不能用，换一个吧',
     connecting:'正在连接…', connFail:'连不上服务器，检查网络后重试', room:'房间',
     shareHint:'让朋友扫码或打开链接加入', copyLink:'复制邀请链接', copied:'已复制',
     players:'玩家', seatHint:'按你们实际围坐的顺时针顺序排座位，队长按这个顺序轮换。', you:'你', hostTag:'房主',
@@ -61,7 +61,7 @@ const I18N = {
   },
   en: {
     title:'Avalon', subtitle:'Online hidden roles · 5–10 players', yourName:'Your name', namePh:'e.g. Steven',
-    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first',
+    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first', badName:'That name isn\'t allowed. Pick another one.',
     connecting:'Connecting…', connFail:'Could not reach the server. Check your connection and try again.', room:'Room',
     shareHint:'Friends scan the code or open the link to join', copyLink:'Copy invite link', copied:'Copied',
     players:'Players', seatHint:'Order seats clockwise as you actually sit. Leadership passes in this order.', you:'you', hostTag:'host',
@@ -120,6 +120,24 @@ function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = randInt(i
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(NS + k)); } catch { return null; } }, set(k, v){ localStorage.setItem(NS + k, JSON.stringify(v)); }, del(k){ localStorage.removeItem(NS + k); } };
 const b64 = u8 => btoa(String.fromCharCode(...u8));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+/* ---------- name filter ---------- */
+const BAD_SUB = ['nigger','nigga','niger','nigr','niga','negro','faggot','fagot','retard','chink','gook','wetback','kike','tranny','dyke','beaner','raghead','towelhead','cracker','whore','slut','cunt','fuck','fuk','fck','shit','bitch','pussy','penis','vagina','rape','rapist','hitler','nazi','pedo','porn','motherf','asshole','bastard','jerkoff','jizz',
+  '黑鬼','尼哥','尼格','黑奴','支那','傻逼','傻b','煞笔','沙比','操你','草你','肏','日你','妈的','你妈','尼玛','鸡巴','几把','屌','婊子','贱人','滚蛋','废物','智障','弱智','脑残','畜生','狗日','死全家','去死','屎','逼','操','屄','杂种','野种','王八蛋','死妈','强奸','希特勒','纳粹'];
+const BAD_WORD = ['fag','dick','cock','coon','spic','paki','kkk','cum','sex','sb','ass','anal','tit','tits','hoe','jap','nig','fck','fk','wtf','stfu','kys','cnm','nmsl','tmd','nmb','mlgb','sha bi'];
+function normName(s){
+  return String(s).toLowerCase().normalize('NFKC')
+    .replace(/[0@4]/g, c => ({'0':'o','@':'a','4':'a'}[c])).replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/9/g,'g')
+    .replace(/[​-‏⁠﻿]/g,'');
+}
+function badName(name){
+  const n = normName(name);
+  const squeezed = n.replace(/[^a-z一-鿿]/g, '');
+  const collapsed = squeezed.replace(/([a-z])\1+/g, '$1');
+  if (BAD_SUB.some(w => squeezed.includes(w) || collapsed.includes(w))) return true;
+  const words = n.split(/[^a-z]+/).filter(Boolean);
+  return BAD_WORD.some(w => words.includes(w) || squeezed === w.replace(/ /g, ''));
+}
 
 /* ---------- crypto ---------- */
 const EC = {name:'ECDH', namedCurve:'P-256'};
@@ -366,7 +384,8 @@ function commit(privTo){
 async function hostOnUp(m){
   const S = H.S; if (!m || !m.pid) return;
   if (m.t === 'join'){
-    const name = String(m.name || '').trim().slice(0, 14) || '?';
+    let name = String(m.name || '').trim().slice(0, 14) || '?';
+    if (badName(name)) name = (lang === 'zh' ? '玩家' : 'Player ') + (S.order.includes(m.pid) ? S.order.indexOf(m.pid) + 1 : S.order.length + 1);
     const p = S.players[m.pid];
     if (!p){
       if (S.phase !== 'lobby' || S.order.length >= 10 || !m.pub || !m.pub.x) { publishState(); return; }
@@ -394,15 +413,16 @@ function buildRoles(n, cfg){
 function hostStart(){
   const S = H.S, n = S.order.length, roles = buildRoles(n, S.cfg); if (!roles) return;
   shuffle(roles); S.roles = {}; S.order.forEach((p, i) => S.roles[p] = roles[i]);
-  Object.assign(S, {n, gid:rid(6), phase:'night', acked:{}, leaderIdx:randInt(n), questIdx:0, rejects:0, team:[], votes:{}, cards:{},
+  Object.assign(S, {n, gid:rid(6), phase:'night', acked:{}, leaderIdx:(S.nextFirst ?? 0) % n, questIdx:0, rejects:0, team:[], votes:{}, cards:{},
     quests:[], proposals:[], lastVote:null, lastQuest:null, event:null, winner:null, reason:null, target:null, ladySeen:{}});
+  S.nextFirst = (S.leaderIdx + 1) % n;
   S.lady = S.cfg.lady ? {holder:S.order[(S.leaderIdx - 1 + n) % n], used:[S.order[(S.leaderIdx - 1 + n) % n]], log:[]} : null;
   S.step++; commit('all');
 }
 function hostLobbyAct(a){
   const S = H.S;
   if (a.t === 'cfg' && S.phase === 'lobby'){ S.cfg[a.k] = !S.cfg[a.k]; commit(); }
-  if (a.t === 'move' && S.phase === 'lobby'){ const i = S.order.indexOf(a.pid), j = i + a.d; if (i < 0 || j < 0 || j >= S.order.length) return; [S.order[i], S.order[j]] = [S.order[j], S.order[i]]; commit(); }
+  if (a.t === 'move' && S.phase === 'lobby'){ const i = S.order.indexOf(a.pid), j = i + a.d; if (i < 0 || j < 0 || j >= S.order.length) return; [S.order[i], S.order[j]] = [S.order[j], S.order[i]]; S.nextFirst = 0; commit(); }
   if (a.t === 'kick' && S.phase === 'lobby' && a.pid !== S.host){ S.order = S.order.filter(p => p !== a.pid); delete S.players[a.pid]; commit(); }
   if (a.t === 'start' && S.phase === 'lobby') hostStart();
   if (a.t === 'skipNight' && S.phase === 'night'){ S.phase = 'propose'; S.step++; commit(); }
@@ -726,11 +746,11 @@ document.addEventListener('click', e => {
   wake();
   switch (act){
     case 'lang': lang = lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('avalon.lang', lang); render(); break;
-    case 'create': me.name = ($('#name').value || '').trim().slice(0, 14); saveMe(); createRoom(); break;
+    case 'create': me.name = ($('#name').value || '').trim().slice(0, 14); if (badName(me.name)){ me.name = ''; toast(t('badName')); return; } saveMe(); createRoom(); break;
     case 'join': {
       me.name = ($('#name').value || '').trim().slice(0, 14); saveMe();
       const c = ($('#code').value || '').trim().toUpperCase();
-      if (!me.name){ toast(t('needName')); return; } if (!c) return;
+      if (!me.name){ toast(t('needName')); return; } if (badName(me.name)){ me.name = ''; toast(t('badName')); return; } if (!c) return;
       enterRoom(c); break;
     }
     case 'copy': navigator.clipboard && navigator.clipboard.writeText(el.dataset.link).then(() => toast(t('copied'))); break;
@@ -778,6 +798,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ') hideRole(); });
 /* ---------- boot ---------- */
 (async function boot(){
   me = await getMe();
+  if (badName(me.name)){ me.name = ''; saveMe(); }
   render();
   const want = params.get('r') || store.get('room');
   if (want && me.name){ await enterRoom(want); }

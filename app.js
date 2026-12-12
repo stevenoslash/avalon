@@ -122,21 +122,29 @@ const b64 = u8 => btoa(String.fromCharCode(...u8));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 /* ---------- name filter ---------- */
-const BAD_SUB = ['nigger','nigga','niger','nigr','niga','negro','faggot','fagot','retard','chink','gook','wetback','kike','tranny','dyke','beaner','raghead','towelhead','cracker','whore','slut','cunt','fuck','fuk','fck','shit','bitch','pussy','penis','vagina','rape','rapist','hitler','nazi','pedo','porn','motherf','asshole','bastard','jerkoff','jizz',
-  '黑鬼','尼哥','尼格','黑奴','支那','傻逼','傻b','煞笔','沙比','操你','草你','肏','日你','妈的','你妈','尼玛','鸡巴','几把','屌','婊子','贱人','滚蛋','废物','智障','弱智','脑残','畜生','狗日','死全家','去死','屎','逼','操','屄','杂种','野种','王八蛋','死妈','强奸','希特勒','纳粹'];
-const BAD_WORD = ['fag','dick','cock','coon','spic','paki','kkk','cum','sex','sb','ass','anal','tit','tits','hoe','jap','nig','fck','fk','wtf','stfu','kys','cnm','nmsl','tmd','nmb','mlgb','sha bi'];
+const BAD_SUB = ['nigger','nigga','niger','nigr','niga','nigg','nibba','niglet','negro','negr0','jigaboo','porchmonkey','zipperhead','chingchong','dothead','sandn',
+  'faggot','fagot','fagg','retard','chink','gook','wetback','kike','tranny','shemale','dyke','beaner','raghead','towelhead','cracker','halfbreed',
+  'whore','slut','cunt','fuck','fuk','fck','shit','bitch','pussy','penis','vagina','rape','rapist','hitler','nazi','pedo','porn','motherf','asshole','bastard','jerkoff','jizz','heil',
+  'heigui','zhina','shabi','caonima','cnmb','nmsl','sabi',
+  '黑鬼','尼哥','尼格','黑奴','黑猴','支那','小日本','鬼子','棒子','阿三','傻逼','傻b','煞笔','沙比','操你','草你','肏','日你','妈的','你妈','尼玛','鸡巴','几把','屌','婊','贱人','滚蛋','废物','智障','弱智','脑残','畜生','狗日','死全家','去死','屎','逼','操','屄','杂种','野种','王八蛋','死妈','强奸','希特勒','纳粹','你麻痹','垃圾人'];
+const BAD_WORD = ['fag','dick','cock','coon','spic','paki','kkk','cum','sex','sb','ass','anal','tit','tits','hoe','jap','nig','fk','wtf','stfu','kys','cnm','nmb','tmd','mlgb','gay','homo','nword'];
+const HOMO = {'а':'a','е':'e','о':'o','і':'i','с':'c','р':'p','х':'x','у':'y','к':'k','м':'m','т':'t','н':'h','ı':'i','ɡ':'g','ǥ':'g'};
 function normName(s){
-  return String(s).toLowerCase().normalize('NFKC')
-    .replace(/[0@4]/g, c => ({'0':'o','@':'a','4':'a'}[c])).replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/9/g,'g')
+  return String(s).toLowerCase().normalize('NFKC').replace(/[̀-ͯ]/g, '')
+    .replace(/./g, c => HOMO[c] || c)
+    .replace(/[0@4]/g, c => ({'0':'o','@':'a','4':'a'}[c])).replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/[69]/g,'g')
     .replace(/[​-‏⁠﻿]/g,'');
 }
 function badName(name){
-  const n = normName(name);
-  const squeezed = n.replace(/[^a-z一-鿿]/g, '');
-  const collapsed = squeezed.replace(/([a-z])\1+/g, '$1');
-  if (BAD_SUB.some(w => squeezed.includes(w) || collapsed.includes(w))) return true;
+  const n = normName(String(name).normalize('NFKD'));
+  const sq = n.replace(/[^a-z一-鿿]/g, '');
+  const vars = base => { const alt = base.replace(/l/g, 'i').replace(/q/g, 'g').replace(/ph/g, 'f').replace(/vv/g, 'w'); return [base, alt].flatMap(x => [x, x.replace(/([a-z])\1+/g, '$1')]); };
+  const REV_SKIP = ['niger','nigr','niga','sabi','heil'];
+  if (vars(sq).some(v => BAD_SUB.some(w => v.includes(w)))) return true;
+  if (vars([...sq].reverse().join('')).some(v => BAD_SUB.some(w => !REV_SKIP.includes(w) && v.includes(w)))) return true;
   const words = n.split(/[^a-z]+/).filter(Boolean);
-  return BAD_WORD.some(w => words.includes(w) || squeezed === w.replace(/ /g, ''));
+  const rwords = words.map(w => [...w].reverse().join(''));
+  return BAD_WORD.some(w => words.includes(w) || rwords.includes(w) || sq === w || [...sq].reverse().join('') === w);
 }
 
 /* ---------- crypto ---------- */

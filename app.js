@@ -352,7 +352,7 @@ setInterval(async () => {
 /* ---------- effects on state change ---------- */
 function onNewView(prev, next){
   if (!prev || !next || next.phase === 'lobby') return;
-  const nmN = p => (next.players[p] || {}).name || '?';
+  const nmN = p => (lang === 'zh' ? (next.order.indexOf(p) + 1) + '号 ' : '#' + (next.order.indexOf(p) + 1) + ' ') + ((next.players[p] || {}).name || '?');
   const sameGame = prev.gid === next.gid;
   if (next.phase === 'night' && (!sameGame || prev.phase !== 'night')) { FX.start(next.order.length); return; }
   if (!sameGame) return;
@@ -561,6 +561,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- rendering ---------- */
 const nm = pid => { if (!V || !V.players[pid]) return '?'; const n = V.players[pid].name; return badName(n) ? (lang === 'zh' ? '玩家' : 'Player ') + (V.order.indexOf(pid) + 1) : n; };
 const seatNo = pid => V.order.indexOf(pid) + 1;
+const snm = pid => (lang === 'zh' ? seatNo(pid) + '号 ' : '#' + seatNo(pid) + ' ') + nm(pid);
+const bySeat = arr => [...arr].sort((a, b) => V.order.indexOf(a) - V.order.indexOf(b));
 const ICON = {
   crown:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l-1.5-10-4.5 4-3-7-3 7-4.5-4z" fill="currentColor"/></svg>',
   shield:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="currentColor"/></svg>',
@@ -705,14 +707,14 @@ function centerText(){
 function recap(){
   const ev = V.event; if (!ev || V.phase === 'vote' || V.phase === 'night') return '';
   if (ev.k === 'quest') return `<div class="recap ${ev.success ? 'ok' : 'bad'}"><b>${t('qResult', ev.q + 1, ev.success, ev.fails)}</b></div>`;
-  if (ev.k === 'lady') return `<div class="recap"><b>${esc(t('ladyCheck', nm(ev.from), nm(ev.to)))}</b></div>`;
+  if (ev.k === 'lady') return `<div class="recap"><b>${esc(t('ladyCheck', snm(ev.from), snm(ev.to)))}</b></div>`;
   if (ev.k === 'vote'){
-    const yes = V.order.filter(p => ev.votes[p]).map(nm), no = V.order.filter(p => !ev.votes[p]).map(nm);
+    const yes = V.order.filter(p => ev.votes[p]).map(snm), no = V.order.filter(p => !ev.votes[p]).map(snm);
     return `<div class="recap ${ev.ok ? 'ok' : 'bad'}"><b>${t('quest', ev.q + 1)} · ${t('propN', ev.no)} · ${ev.ok ? t('passed') : t('rejected')}</b><span class="yes">✓ ${esc(yes.join('、') || '—')}</span><span class="no">✕ ${esc(no.join('、') || '—')}</span></div>`;
   }
   return '';
 }
-function waitingList(list){ return list.length ? `<p class="waitlist">${t('waitingFor')}${esc(list.map(nm).join('、'))}</p>` : ''; }
+function waitingList(list){ return list.length ? `<p class="waitlist">${t('waitingFor')}${esc(list.map(snm).join('、'))}</p>` : ''; }
 function panel(){
   const n = V.n, size = TEAM[n][Math.min(V.questIdx, 4)];
   let h = recap();
@@ -732,14 +734,14 @@ function panel(){
       break;
     case 'vote': {
       const mine = pending && pending.a.t === 'vote' && pending.step === V.step ? pending.a.v : (H && H.S.votes[me.pid] !== undefined ? H.S.votes[me.pid] : undefined);
-      h += `<p class="team">${t('teamIs')}${esc(V.team.map(p => seatNo(p) + ' ' + nm(p)).join('、'))}</p><p class="lead">${t('voteQ')}</p>
+      h += `<p class="team">${t('teamIs')}${esc(bySeat(V.team).map(snm).join('、'))}</p><p class="lead">${t('voteQ')}</p>
         <div class="two"><button class="btn yes ${mine === true ? 'chosen' : ''}" data-act="vote" data-v="1">${t('approve')}</button><button class="btn no ${mine === false ? 'chosen' : ''}" data-act="vote" data-v="0">${t('reject')}</button></div>`;
       if (V.voted.includes(me.pid)) h += `<p class="muted">${t('voted')}</p>`;
       h += waitingList(V.order.filter(p => !V.voted.includes(p)));
       break;
     }
     case 'quest':
-      h += `<p class="team">${t('teamIs')}${esc(V.team.map(p => seatNo(p) + ' ' + nm(p)).join('、'))}</p>`;
+      h += `<p class="team">${t('teamIs')}${esc(bySeat(V.team).map(snm).join('、'))}</p>`;
       if (V.team.includes(me.pid) && !V.played.includes(me.pid) && !(pending && pending.a.t === 'quest' && pending.step === V.step)){
         h += `<p class="lead">${t('onQuest')}</p><div class="two"><button class="btn card ok" data-act="quest" data-ok="1">${t('success')}</button><button class="btn card bad" data-act="quest" data-ok="0">${t('fail')}</button></div>`;
       } else if (V.team.includes(me.pid)) h += `<p class="lead">${t('played')}</p>`;
@@ -795,11 +797,11 @@ function viewSheet(){
       const props = V.proposals.filter(x => x.q === q); const res = V.quests[q];
       if (!props.length && !res) continue;
       items.push(`<div class="lq"><h4>${t('quest', q + 1)}${res ? ` <span class="${res.success ? 'ok' : 'bad'}">${res.success ? t('success') : t('fail')} · ${res.fails}✕</span>` : ''}</h4>` +
-        props.map(pr => `<div class="lp ${pr.ok ? 'ok' : 'bad'}"><div><b>${t('propN', pr.no)}</b> · ${t('leaderLbl')} ${esc(nm(pr.leader))} · ${pr.ok ? t('passed') : t('rejected')}</div>
-          <div class="lt">${t('teamIs')}${esc(pr.team.map(nm).join('、'))}</div>
-          <div class="lv"><span class="yes">✓ ${esc(V.order.filter(p => pr.votes[p]).map(nm).join('、') || '—')}</span><span class="no">✕ ${esc(V.order.filter(p => !pr.votes[p]).map(nm).join('、') || '—')}</span></div></div>`).join('') + '</div>');
+        props.map(pr => `<div class="lp ${pr.ok ? 'ok' : 'bad'}"><div><b>${t('propN', pr.no)}</b> · ${t('leaderLbl')} ${esc(snm(pr.leader))} · ${pr.ok ? t('passed') : t('rejected')}</div>
+          <div class="lt">${t('teamIs')}${esc(bySeat(pr.team).map(snm).join('、'))}</div>
+          <div class="lv"><span class="yes">✓ ${esc(V.order.filter(p => pr.votes[p]).map(snm).join('、') || '—')}</span><span class="no">✕ ${esc(V.order.filter(p => !pr.votes[p]).map(snm).join('、') || '—')}</span></div></div>`).join('') + '</div>');
     }
-    if (V.lady && V.lady.log.length) items.push(`<div class="lq"><h4>${t('lady')}</h4>${V.lady.log.map(l => `<div class="lp">${esc(t('ladyCheck', nm(l.from), nm(l.to)))}</div>`).join('')}</div>`);
+    if (V.lady && V.lady.log.length) items.push(`<div class="lq"><h4>${t('lady')}</h4>${V.lady.log.map(l => `<div class="lp">${esc(t('ladyCheck', snm(l.from), snm(l.to)))}</div>`).join('')}</div>`);
     body = items.length ? items.join('') : `<p class="muted">${t('noLog')}</p>`;
   } else if (sheet === 'menu'){
     body = `<div class="menu">${H ? `<button class="mi" data-act="restart"><b>${t('restart')}</b><span>${t('restartSub')}</span></button>

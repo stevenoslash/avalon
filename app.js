@@ -14,7 +14,7 @@ const NS = 'avalon' + (params.get('as') || '') + '.'; // storage namespace (for 
 const I18N = {
   zh: {
     title:'阿瓦隆', subtitle:'在线身份推理 · 5–10 人', yourName:'你的名字', namePh:'比如 Steven',
-    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字', badName:'这个名字不能用，换一个吧',
+    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字', tapSkip:'点一下跳过', dealt:'身份已发放', dealtSub:'按住「我的身份」偷偷看一眼', questOk:'任务成功', questFail:'任务失败', assPoints:n=>`刺客指向了 ${n}……`, isMerlin:n=>`${n} 就是梅林！`, notMerlin:n=>`${n} 不是梅林！`, youWin:'你赢了 🎉', youLose:'你输了，下局再来', bLeader:'你是队长', bLeaderSub:n=>`挑选 ${n} 名队员`, bTeam:'你被选中出任务', bTeamSub:'秘密出牌', bLady:'湖中仙女在你手上', bLadySub:'查验一名玩家', bAss:'正义方完成了三个任务', bAssSub:'刺客出动，寻找梅林', sound:'音效', badName:'这个名字不能用，换一个吧',
     connecting:'正在连接…', connFail:'连不上服务器，检查网络后重试', room:'房间',
     shareHint:'让朋友扫码或打开链接加入', copyLink:'复制邀请链接', copied:'已复制',
     players:'玩家', seatHint:'按你们实际围坐的顺时针顺序排座位，队长按这个顺序轮换。', you:'你', hostTag:'房主',
@@ -61,7 +61,7 @@ const I18N = {
   },
   en: {
     title:'Avalon', subtitle:'Online hidden roles · 5–10 players', yourName:'Your name', namePh:'e.g. Steven',
-    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first', badName:'That name isn\'t allowed. Pick another one.',
+    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first', tapSkip:'Tap to skip', dealt:'Roles dealt', dealtSub:'Hold "My role" to take a secret look', questOk:'Quest succeeded', questFail:'Quest failed', assPoints:n=>`The Assassin points at ${n}…`, isMerlin:n=>`${n} IS Merlin!`, notMerlin:n=>`${n} is not Merlin!`, youWin:'You win 🎉', youLose:'You lose — next game', bLeader:'You are the leader', bLeaderSub:n=>`Pick ${n} players`, bTeam:'You are on the quest', bTeamSub:'Play your card in secret', bLady:'You hold the Lady of the Lake', bLadySub:'Check one player', bAss:'Good completed three quests', bAssSub:'The Assassin hunts for Merlin', sound:'Sound', badName:'That name isn\'t allowed. Pick another one.',
     connecting:'Connecting…', connFail:'Could not reach the server. Check your connection and try again.', room:'Room',
     shareHint:'Friends scan the code or open the link to join', copyLink:'Copy invite link', copied:'Copied',
     players:'Players', seatHint:'Order seats clockwise as you actually sit. Leadership passes in this order.', you:'you', hostTag:'host',
@@ -263,12 +263,12 @@ async function enterRoom(c, already){
   store.set('room', code);
   history.replaceState(null, '', location.pathname + '?r=' + code + (LOCAL ? '&t=local&as=' + (params.get('as') || '') : ''));
   if (H){
-    T.sub(P + 'up');
+    T.sub(P + 'up'); T.sub(P + 'react');
     V = pubState(H.S); PRIV = privFor(H.S, me.pid);
     H.S.players[me.pid].name = me.name;
     publishState(); publishAllPriv();
   } else {
-    T.sub(P + 'state'); T.sub(P + 'priv/' + me.pid);
+    T.sub(P + 'state'); T.sub(P + 'priv/' + me.pid); T.sub(P + 'react');
     sendJoin();
   }
   wake();
@@ -290,12 +290,15 @@ function sendJoin(){ lastJoin = Date.now(); T && T.pub(P + 'up', {t:'join', pid:
 async function onMessage(tp, msg){
   if (!P || !tp.startsWith(P)) return;
   const sub = tp.slice(P.length);
+  if (sub === 'react'){ if (msg && msg.pid !== me.pid) showReact(msg.pid, msg.e); return; }
   if (H){ if (sub === 'up') hostOnUp(msg); return; }
   if (sub === 'state'){
     if (!msg || !msg.room) return;
     if (V && V.host === msg.host && msg.v <= V.v) return;
     if (V && V.gid !== msg.gid){ PRIV = null; seenLady = 0; }
+    const prevV = V;
     V = msg;
+    onNewView(prevV, V);
     if (selStep !== V.step){ sel = new Set(); selStep = V.step; }
     if (pending && pending.step !== V.step) pending = null;
     render();
@@ -337,6 +340,44 @@ setInterval(async () => {
   }
 }, 1000);
 
+/* ---------- effects on state change ---------- */
+function onNewView(prev, next){
+  if (!prev || !next || next.phase === 'lobby') return;
+  const nmN = p => (next.players[p] || {}).name || '?';
+  const sameGame = prev.gid === next.gid;
+  if (next.phase === 'night' && (!sameGame || prev.phase !== 'night')) { FX.start(next.order.length); return; }
+  if (!sameGame) return;
+  if (next.proposals.length > prev.proposals.length){ const ev = next.proposals[next.proposals.length - 1]; FX.vote(ev, next.order, nmN); }
+  if (next.quests.length > prev.quests.length){ const qn = next.quests.length - 1, r = next.quests[qn]; FX.quest(qn, r.team.length, r.fails, r.success, r.need2); }
+  if (next.phase === 'assassin' && prev.phase !== 'assassin') FX.banner(`${ICON.dagger}<b>${t('bAss')}</b><span>${t('bAssSub')}</span>`, 'evil', 2200, SFX.horn);
+  if (next.phase === 'over' && prev.phase !== 'over'){
+    if (next.reason === 'merlin_found' || next.reason === 'merlin_safe') FX.assassin(nmN(next.target), next.reason === 'merlin_found');
+    const mine = next.roles && next.roles[me.pid] ? SIDE[next.roles[me.pid]] === next.winner : null;
+    FX.over(next, nmN, mine);
+    return;
+  }
+  const size = TEAM[next.n][Math.min(next.questIdx, 4)];
+  if (next.phase === 'propose' && next.leader === me.pid && (prev.phase !== 'propose' || prev.leader !== me.pid)) FX.banner(`${ICON.crown}<b>${t('bLeader')}</b><span>${t('bLeaderSub', size)}</span>`, 'gold', 1500, () => { SFX.horn(); buzz([40, 40, 40]); });
+  if (next.phase === 'quest' && prev.phase !== 'quest' && next.team.includes(me.pid)) FX.banner(`${ICON.shield}<b>${t('bTeam')}</b><span>${t('bTeamSub')}</span>`, 'gold', 1400, () => { SFX.horn(); buzz([40, 40, 40]); });
+  if (next.phase === 'lady' && prev.phase !== 'lady' && next.lady && next.lady.holder === me.pid) FX.banner(`${ICON.lady}<b>${t('bLady')}</b><span>${t('bLadySub')}</span>`, 'gold', 1400, () => { SFX.horn(); buzz([40, 40, 40]); });
+}
+
+/* ---------- reactions ---------- */
+const REACTS = ['👍','😂','🤔','😡','👀','🗡️'];
+let lastReact = 0;
+function sendReact(e){
+  if (!T || !V || Date.now() - lastReact < 700) return; lastReact = Date.now();
+  showReact(me.pid, e); T.pub(P + 'react', {pid:me.pid, e});
+}
+function showReact(pid, e){
+  if (!V || !REACTS.includes(e) || !V.players[pid]) return;
+  const seat = document.querySelector(`.seat[data-pid="${pid}"]`) || document.querySelector(`.seat [data-sp="${pid}"]`);
+  const tbl = document.querySelector('.table'); if (!seat || !tbl) return;
+  const el = document.createElement('div'); el.className = 'react'; el.textContent = e;
+  el.style.left = seat.style.left; el.style.top = seat.style.top; tbl.appendChild(el);
+  SFX.pop(); setTimeout(() => el.remove(), 2200);
+}
+
 /* ---------- HOST ---------- */
 function persistHost(){ store.set('host.' + code, {S:H.S, priv:H.priv}); }
 function pubState(S){
@@ -377,7 +418,9 @@ function commit(privTo){
   const S = H.S; S.v++;
   persistHost(); publishState();
   if (privTo === 'all') publishAllPriv(); else if (privTo) publishPriv(privTo);
+  const prevV = V;
   V = pubState(S); PRIV = privFor(S, me.pid);
+  onNewView(prevV, V);
   if (selStep !== V.step){ sel = new Set(); selStep = V.step; }
   render();
 }
@@ -528,6 +571,7 @@ function topbar(){
   return `<header class="top">
     <div class="brand">${t('title')}</div>
     ${code ? `<div class="code">${t('room')} <b>${esc(code)}</b></div>` : ''}
+    <button class="lang snd" data-act="mute" aria-label="${t('sound')}">${SFX.muted ? '🔇' : '🔊'}</button>
     <button class="lang" data-act="lang" aria-label="Language">${lang === 'zh' ? 'EN' : '中'}</button>
   </header>${V ? c : ''}`;
 }
@@ -535,7 +579,7 @@ function topbar(){
 function viewHome(){
   const pre = params.get('r') || '';
   return `${topbar()}<main class="home">
-    <div class="sigil" aria-hidden="true">${roundTableArt()}</div>
+    <div class="fan" aria-hidden="true">${['morgana','assassin','merlin','percival','servant'].map((r, i) => `<div class="fc" style="--i:${i - 2}">${PORTRAIT(r)}</div>`).join('')}</div>
     <h1>${t('title')}</h1><p class="sub">${t('subtitle')}</p>
     <label class="field"><span>${t('yourName')}</span><input id="name" maxlength="14" autocomplete="nickname" placeholder="${t('namePh')}" value="${esc(me.name)}"></label>
     ${pre ? '' : `<button class="btn gold" data-act="create" ${busy ? 'disabled' : ''}>${busy ? t('connecting') : t('create')}</button><div class="or">${t('or')}</div>`}
@@ -568,7 +612,8 @@ function viewLobby(){
     </section>
     <section><h2>${t('players')} <span class="count">${n}/10</span></h2><ol class="plist">${players}</ol>${isHost ? `<p class="hint">${t('seatHint')}</p>` : ''}</section>
     <section><h2>${t('roles')}</h2><div class="toggles">${toggles}</div>
-      ${comp ? `<div class="comp"><div><span class="dot good"></span>${t('good')} ${comp.g}：${comp.good}</div><div><span class="dot evil"></span>${t('evil')} ${comp.e}：${comp.evil}</div></div>` : ''}
+      ${comp ? `<div class="comp"><div><span class="dot good"></span>${t('good')} ${comp.g}：${comp.good}</div><div><span class="dot evil"></span>${t('evil')} ${comp.e}：${comp.evil}</div></div>
+      <div class="castrow">${buildRoles(Math.max(5, Math.min(10, n)), V.cfg).filter((r, i, a) => a.indexOf(r) === i).map(r => `<figure>${PORTRAIT(r)}<figcaption>${t(r)}</figcaption></figure>`).join('')}</div>` : ''}
       ${V.cfg.lady ? `<p class="hint">${t('ladyDesc')}</p>` : ''}
     </section>
     ${isHost ? `<button class="btn gold wide" data-act="start" ${startNote ? 'disabled' : ''}>${t('start')}</button>` : `<p class="wait">${t('waitHost')}</p>`}
@@ -618,8 +663,8 @@ function table(){
     if (showVote) status = V.event.votes[p] ? '<span class="st yes">✓</span>' : '<span class="st no">✕</span>';
     const role = V.roles ? `<span class="role ${SIDE[V.roles[p]]}">${t(V.roles[p])}</span>` : '';
     const tag = can && can(p) ? 'button' : 'div';
-    return `<${tag} class="${cls}" style="left:${x}%;top:${y}%" ${tag === 'button' ? `data-act="seat" data-pid="${p}" aria-pressed="${sel.has(p)}"` : ''}>
-      <span class="disc"><span class="sn">${i + 1}</span>${badges}${status}</span><span class="nm">${esc(nm(p))}</span>${role}</${tag}>`;
+    return `<${tag} class="${cls}" style="left:${x}%;top:${y}%" data-pid="${p}" ${tag === 'button' ? `data-act="seat" aria-pressed="${sel.has(p)}"` : ''}>
+      <span class="disc">${V.roles ? PORTRAIT(V.roles[p], 'sp') : `<span class="sn">${i + 1}</span>`}${badges}${status}</span><span class="nm">${esc(nm(p))}</span>${role}</${tag}>`;
   }).join('');
   return `<section class="table" style="--n:${n}"><div class="board"></div>${seats}<div class="center">${centerText()}</div></section>`;
 }
@@ -701,7 +746,8 @@ function panel(){
 function viewGame(){
   const ladyCount = PRIV ? PRIV.lady.length : 0;
   const dot = ladyCount > seenLady ? '<span class="pip"></span>' : '';
-  return `${topbar()}<main class="game">${tracks()}${table()}${panel()}</main>
+  const rbar = `<div class="reacts">${REACTS.map(e => `<button data-act="react" data-e="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`;
+  return `${topbar()}<main class="game">${tracks()}${table()}${rbar}${panel()}</main>
   <nav class="dock">
     <button data-act="sheet" data-s="role" class="primary">${t('myRole')}${dot}</button>
     <button data-act="sheet" data-s="log">${t('log')}</button>
@@ -719,7 +765,7 @@ function viewSheet(){
       const lady = PRIV.lady.length ? `<h4>${t('ladyResults')}</h4><ul class="sees">${PRIV.lady.map(l => `<li><span class="sn">${seatNo(l.pid)}</span>${esc(nm(l.pid))}<em class="${l.side}">${l.side === 'good' ? t('isGood') : t('isEvil')}</em></li>`).join('')}</ul>` : '';
       body = `<div class="rolecard ${side}" id="rolecard" tabindex="0">
         <div class="cover"><span class="eye">${ICON.shield}</span><b>${t('holdReveal')}</b><small>${t('holdHint')}</small></div>
-        <div class="face"><div class="rside">${side === 'good' ? t('good') : t('evil')}</div><div class="rname">${t(r)}</div><p class="rdesc">${t('d_' + r)}</p>
+        <div class="face"><div class="rhead">${PORTRAIT(r, 'big')}<div><div class="rside">${side === 'good' ? t('good') : t('evil')}</div><div class="rname">${t(r)}</div></div></div><p class="rdesc">${t('d_' + r)}</p>
         <h4>${t('youSee')}</h4>${sees}${lady}</div></div>`;
     }
   } else if (sheet === 'log'){
@@ -743,8 +789,11 @@ function viewSheet(){
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
-  wake();
+  wake(); SFX.unlock();
+  if (act === 'seat' || act === 'vote' || act === 'ack') SFX.tap();
   switch (act){
+    case 'mute': SFX.toggle(); render(); break;
+    case 'react': sendReact(el.dataset.e); break;
     case 'lang': lang = lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('avalon.lang', lang); render(); break;
     case 'create': me.name = ($('#name').value || '').trim().slice(0, 14); if (badName(me.name)){ me.name = ''; toast(t('badName')); return; } saveMe(); createRoom(); break;
     case 'join': {

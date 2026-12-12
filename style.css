@@ -308,3 +308,9 @@ input:focus{border-color:var(--gold);outline:none}
 .og span{font-size:.72rem;padding:0 6px;border-radius:99px}
 .og.good span{background:var(--good)} .og.evil span{background:var(--evil)}
 @media (prefers-reduced-motion:reduce){ .board::before{display:none} }
+
+.menu{display:grid;gap:10px}
+.mi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px 16px;border-radius:var(--r-sm);border:1px solid var(--gold-dim);background:rgba(0,0,0,.2)}
+.mi b{color:var(--gold);font-size:1.05rem}
+.mi span{color:var(--mist);font-size:.85rem}
+.mi.danger{border-color:var(--evil)} .mi.danger b{color:#ff8a94}

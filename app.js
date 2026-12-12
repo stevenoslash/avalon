@@ -14,7 +14,7 @@ const NS = 'avalon' + (params.get('as') || '') + '.'; // storage namespace (for 
 const I18N = {
   zh: {
     title:'阿瓦隆', subtitle:'在线身份推理 · 5–10 人', yourName:'你的名字', namePh:'比如 Steven',
-    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字', tapSkip:'点一下跳过', dealt:'身份已发放', dealtSub:'按住「我的身份」偷偷看一眼', questOk:'任务成功', questFail:'任务失败', assPoints:n=>`刺客指向了 ${n}……`, isMerlin:n=>`${n} 就是梅林！`, notMerlin:n=>`${n} 不是梅林！`, youWin:'你赢了 🎉', youLose:'你输了，下局再来', bLeader:'你是队长', bLeaderSub:n=>`挑选 ${n} 名队员`, bTeam:'你被选中出任务', bTeamSub:'秘密出牌', bLady:'湖中仙女在你手上', bLadySub:'查验一名玩家', bAss:'正义方完成了三个任务', bAssSub:'刺客出动，寻找梅林', sound:'音效', badName:'这个名字不能用，换一个吧',
+    create:'创建房间', join:'加入房间', codePh:'房间码', or:'或者', needName:'先输入名字', menu:'菜单', restart:'重开一局', restartSub:'同一批人重新发身份', toLobbyM:'回到大厅', toLobbySub:'可以加人、踢人、换座位、改角色', leaveM:'离开房间', confirmRestart:'确定重开？这一局会直接作废。', confirmLobby:'确定回到大厅？这一局会直接作废。', hostOnly:'只有房主能重开，让房主点右上角菜单。', tapSkip:'点一下跳过', dealt:'身份已发放', dealtSub:'按住「我的身份」偷偷看一眼', questOk:'任务成功', questFail:'任务失败', assPoints:n=>`刺客指向了 ${n}……`, isMerlin:n=>`${n} 就是梅林！`, notMerlin:n=>`${n} 不是梅林！`, youWin:'你赢了 🎉', youLose:'你输了，下局再来', bLeader:'你是队长', bLeaderSub:n=>`挑选 ${n} 名队员`, bTeam:'你被选中出任务', bTeamSub:'秘密出牌', bLady:'湖中仙女在你手上', bLadySub:'查验一名玩家', bAss:'正义方完成了三个任务', bAssSub:'刺客出动，寻找梅林', sound:'音效', badName:'这个名字不能用，换一个吧',
     connecting:'正在连接…', connFail:'连不上服务器，检查网络后重试', room:'房间',
     shareHint:'让朋友扫码或打开链接加入', copyLink:'复制邀请链接', copied:'已复制',
     players:'玩家', seatHint:'按你们实际围坐的顺时针顺序排座位，队长按这个顺序轮换。', you:'你', hostTag:'房主',
@@ -61,7 +61,7 @@ const I18N = {
   },
   en: {
     title:'Avalon', subtitle:'Online hidden roles · 5–10 players', yourName:'Your name', namePh:'e.g. Steven',
-    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first', tapSkip:'Tap to skip', dealt:'Roles dealt', dealtSub:'Hold "My role" to take a secret look', questOk:'Quest succeeded', questFail:'Quest failed', assPoints:n=>`The Assassin points at ${n}…`, isMerlin:n=>`${n} IS Merlin!`, notMerlin:n=>`${n} is not Merlin!`, youWin:'You win 🎉', youLose:'You lose — next game', bLeader:'You are the leader', bLeaderSub:n=>`Pick ${n} players`, bTeam:'You are on the quest', bTeamSub:'Play your card in secret', bLady:'You hold the Lady of the Lake', bLadySub:'Check one player', bAss:'Good completed three quests', bAssSub:'The Assassin hunts for Merlin', sound:'Sound', badName:'That name isn\'t allowed. Pick another one.',
+    create:'Create room', join:'Join room', codePh:'Room code', or:'or', needName:'Enter your name first', menu:'Menu', restart:'Restart game', restartSub:'Same players, new roles', toLobbyM:'Back to lobby', toLobbySub:'Add or remove players, reseat, change roles', leaveM:'Leave room', confirmRestart:'Restart? This game will be discarded.', confirmLobby:'Back to lobby? This game will be discarded.', hostOnly:'Only the host can restart. Ask the host to open the menu.', tapSkip:'Tap to skip', dealt:'Roles dealt', dealtSub:'Hold "My role" to take a secret look', questOk:'Quest succeeded', questFail:'Quest failed', assPoints:n=>`The Assassin points at ${n}…`, isMerlin:n=>`${n} IS Merlin!`, notMerlin:n=>`${n} is not Merlin!`, youWin:'You win 🎉', youLose:'You lose — next game', bLeader:'You are the leader', bLeaderSub:n=>`Pick ${n} players`, bTeam:'You are on the quest', bTeamSub:'Play your card in secret', bLady:'You hold the Lady of the Lake', bLadySub:'Check one player', bAss:'Good completed three quests', bAssSub:'The Assassin hunts for Merlin', sound:'Sound', badName:'That name isn\'t allowed. Pick another one.',
     connecting:'Connecting…', connFail:'Could not reach the server. Check your connection and try again.', room:'Room',
     shareHint:'Friends scan the code or open the link to join', copyLink:'Copy invite link', copied:'Copied',
     players:'Players', seatHint:'Order seats clockwise as you actually sit. Leadership passes in this order.', you:'you', hostTag:'host',
@@ -266,6 +266,7 @@ async function enterRoom(c, already){
     T.sub(P + 'up'); T.sub(P + 'react');
     V = pubState(H.S); PRIV = privFor(H.S, me.pid);
     H.S.players[me.pid].name = me.name;
+    if (cleanNames(H.S)){ H.S.v++; persistHost(); V = pubState(H.S); }
     publishState(); publishAllPriv();
   } else {
     T.sub(P + 'state'); T.sub(P + 'priv/' + me.pid); T.sub(P + 'react');
@@ -432,10 +433,10 @@ async function hostOnUp(m){
     const p = S.players[m.pid];
     if (!p){
       if (S.phase !== 'lobby' || S.order.length >= 10 || !m.pub || !m.pub.x) { publishState(); return; }
-      S.players[m.pid] = {name, pub:m.pub}; S.order.push(m.pid); commit(); return;
+      S.players[m.pid] = {name, pub:m.pub}; S.order.push(m.pid); cleanNames(S); commit(); return;
     }
     if (S.phase === 'lobby' && (p.name !== name || (m.pub && p.pub.x !== m.pub.x))){
-      p.name = name; if (m.pub && m.pub.x !== p.pub.x){ p.pub = m.pub; delete H.keys[m.pid]; } commit(); return;
+      p.name = name; if (m.pub && m.pub.x !== p.pub.x){ p.pub = m.pub; delete H.keys[m.pid]; } cleanNames(S); commit(); return;
     }
     publishState(); publishPriv(m.pid); return;
   }
@@ -453,6 +454,17 @@ function buildRoles(n, cfg){
   if (evil.length > e) return null; while (evil.length < e) evil.push('minion');
   return [...good, ...evil];
 }
+function cleanNames(S){
+  let changed = false; const seen = {};
+  S.order.forEach((p, i) => {
+    let n = S.players[p].name;
+    if (badName(n)){ n = (lang === 'zh' ? '玩家' : 'Player ') + (i + 1); }
+    let base = n, k = 2; while (seen[n.toLowerCase()]) n = base.slice(0, 11) + ' ' + (k++);
+    seen[n.toLowerCase()] = 1;
+    if (n !== S.players[p].name){ S.players[p].name = n; changed = true; }
+  });
+  return changed;
+}
 function hostStart(){
   const S = H.S, n = S.order.length, roles = buildRoles(n, S.cfg); if (!roles) return;
   shuffle(roles); S.roles = {}; S.order.forEach((p, i) => S.roles[p] = roles[i]);
@@ -469,8 +481,8 @@ function hostLobbyAct(a){
   if (a.t === 'kick' && S.phase === 'lobby' && a.pid !== S.host){ S.order = S.order.filter(p => p !== a.pid); delete S.players[a.pid]; commit(); }
   if (a.t === 'start' && S.phase === 'lobby') hostStart();
   if (a.t === 'skipNight' && S.phase === 'night'){ S.phase = 'propose'; S.step++; commit(); }
-  if (a.t === 'again' && S.phase === 'over') hostStart();
-  if (a.t === 'lobby' && S.phase === 'over'){ S.phase = 'lobby'; S.roles = null; S.gid = null; S.step++; commit(); }
+  if (a.t === 'again' && S.phase !== 'lobby') hostStart();
+  if (a.t === 'lobby' && S.phase !== 'lobby'){ S.phase = 'lobby'; S.roles = null; S.gid = null; S.step++; commit(); }
 }
 function nextLeader(){ const S = H.S; S.leaderIdx = (S.leaderIdx + 1) % S.n; S.team = []; S.votes = {}; S.phase = 'propose'; S.step++; }
 function endGame(w, r){ const S = H.S; S.winner = w; S.reason = r; S.phase = 'over'; S.step++; }
@@ -539,7 +551,7 @@ async function wake(){ try { if ('wakeLock' in navigator && !wl && document.visi
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ wake(); if (H) publishState(); } });
 
 /* ---------- rendering ---------- */
-const nm = pid => (V && V.players[pid]) ? V.players[pid].name : '?';
+const nm = pid => { if (!V || !V.players[pid]) return '?'; const n = V.players[pid].name; return badName(n) ? (lang === 'zh' ? '玩家' : 'Player ') + (V.order.indexOf(pid) + 1) : n; };
 const seatNo = pid => V.order.indexOf(pid) + 1;
 const ICON = {
   crown:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l-1.5-10-4.5 4-3-7-3 7-4.5-4z" fill="currentColor"/></svg>',
@@ -571,6 +583,7 @@ function topbar(){
   return `<header class="top">
     <div class="brand">${t('title')}</div>
     ${code ? `<div class="code">${t('room')} <b>${esc(code)}</b></div>` : ''}
+    ${V && V.phase !== 'lobby' ? `<button class="lang snd" data-act="sheet" data-s="menu" aria-label="${t('menu')}">☰</button>` : ''}
     <button class="lang snd" data-act="mute" aria-label="${t('sound')}">${SFX.muted ? '🔇' : '🔊'}</button>
     <button class="lang" data-act="lang" aria-label="Language">${lang === 'zh' ? 'EN' : '中'}</button>
   </header>${V ? c : ''}`;
@@ -780,8 +793,12 @@ function viewSheet(){
     }
     if (V.lady && V.lady.log.length) items.push(`<div class="lq"><h4>${t('lady')}</h4>${V.lady.log.map(l => `<div class="lp">${esc(t('ladyCheck', nm(l.from), nm(l.to)))}</div>`).join('')}</div>`);
     body = items.length ? items.join('') : `<p class="muted">${t('noLog')}</p>`;
+  } else if (sheet === 'menu'){
+    body = `<div class="menu">${H ? `<button class="mi" data-act="restart"><b>${t('restart')}</b><span>${t('restartSub')}</span></button>
+      <button class="mi" data-act="toLobbyAny"><b>${t('toLobbyM')}</b><span>${t('toLobbySub')}</span></button>` : `<p class="muted">${t('hostOnly')}</p>`}
+      <button class="mi danger" data-act="leave"><b>${t('leaveM')}</b></button></div>`;
   } else body = `<div class="rules">${t('rulesBody')}</div>`;
-  const title = sheet === 'role' ? t('myRole') : sheet === 'log' ? t('log') : t('rules');
+  const title = sheet === 'role' ? t('myRole') : sheet === 'log' ? t('log') : sheet === 'menu' ? t('menu') : t('rules');
   return `<div class="scrim" data-act="close"></div><aside class="sheet" role="dialog" aria-label="${title}"><header><h3>${title}</h3><button data-act="close" aria-label="close">✕</button></header><div class="sbody">${body}</div></aside>`;
 }
 
@@ -803,7 +820,7 @@ document.addEventListener('click', e => {
       enterRoom(c); break;
     }
     case 'copy': navigator.clipboard && navigator.clipboard.writeText(el.dataset.link).then(() => toast(t('copied'))); break;
-    case 'leave': leaveRoom(); break;
+    case 'leave': sheet = null; leaveRoom(); break;
     case 'cfg': if (H){ e.preventDefault(); hostLobbyAct({t:'cfg', k:el.dataset.k}); } break;
     case 'move': hostLobbyAct({t:'move', pid:el.dataset.pid, d:+el.dataset.d}); break;
     case 'kick': hostLobbyAct({t:'kick', pid:el.dataset.pid}); break;
@@ -811,6 +828,8 @@ document.addEventListener('click', e => {
     case 'skipNight': hostLobbyAct({t:'skipNight'}); break;
     case 'again': hostLobbyAct({t:'again'}); break;
     case 'toLobby': hostLobbyAct({t:'lobby'}); break;
+    case 'restart': if (confirm(t('confirmRestart'))){ sheet = null; hostLobbyAct({t:'again'}); } break;
+    case 'toLobbyAny': if (confirm(t('confirmLobby'))){ sheet = null; hostLobbyAct({t:'lobby'}); } break;
     case 'ack': send({t:'ack'}); render(); break;
     case 'seat': {
       const p = el.dataset.pid, can = selectable(); if (!can || !can(p)) return;
